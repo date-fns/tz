@@ -1,5 +1,5 @@
 import FakeTimers from "@sinonjs/fake-timers";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { constructFromSymbol } from "../constants/index.ts";
 import { TZDate } from "./index.js";
 
@@ -23,6 +23,52 @@ describe("TZDate", () => {
         fakeNow();
         const date = new TZDate();
         expect(+date).toBe(+now);
+      });
+
+      it("does not read the clock with an explicit date", async () => {
+        const originalDate = Date;
+        const timestamp = originalDate.UTC(2025, 0, 5, 12);
+        const zone = "America/New_York";
+        let clockReads = 0;
+        const trackedDate = new Proxy(originalDate, {
+          construct(target, args, newTarget) {
+            if (args.length === 0) clockReads++;
+            return Reflect.construct(target, args, newTarget);
+          },
+          get(target, name, receiver) {
+            if (name === "now") {
+              return () => {
+                clockReads++;
+                return timestamp;
+              };
+            }
+            return Reflect.get(target, name, receiver);
+          },
+        });
+
+        // Capture the tracked Date as the superclass when importing TZDateMini.
+        vi.resetModules();
+        vi.stubGlobal("Date", trackedDate);
+        let constructed: number[];
+        let reads: number;
+        try {
+          const { TZDate: TrackedTZDate } = await import("./index.js");
+          clockReads = 0;
+          constructed = [
+            +new TrackedTZDate(timestamp, zone),
+            +new TrackedTZDate("2025-01-05T12:00:00.000Z", zone),
+            +new TrackedTZDate(new originalDate(timestamp), zone),
+            +new TrackedTZDate(2025, 0, 5, 7, zone),
+            +TrackedTZDate.tz(zone, timestamp),
+          ];
+          reads = clockReads;
+        } finally {
+          vi.unstubAllGlobals();
+          vi.resetModules();
+        }
+
+        expect(constructed).toEqual(Array(5).fill(timestamp));
+        expect(reads).toBe(0);
       });
 
       it("creates a new date from a timestamp", () => {
