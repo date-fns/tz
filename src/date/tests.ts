@@ -1737,6 +1737,12 @@ describe("TZDate", () => {
     });
 
     describe("toISOString", () => {
+      it("throws for an invalid timestamp", () => {
+        expect(() => new TZDate(NaN, "Asia/Kolkata").toISOString()).toThrow(
+          RangeError,
+        );
+      });
+
       it("returns ISO 8601 formatted date in the timezone", () => {
         expect(new TZDate(2020, 0, 1, "America/New_York").toISOString()).toBe(
           "2020-01-01T00:00:00.000-05:00",
@@ -1807,6 +1813,10 @@ describe("TZDate", () => {
     });
 
     describe("toString", () => {
+      it("returns Invalid Date for an invalid timestamp", () => {
+        expect(new TZDate(NaN, "Asia/Kolkata").toString()).toBe("Invalid Date");
+      });
+
       it("returns string representation of the date in the timezone", () => {
         expect(new TZDate(2020, 0, 1, "America/New_York").toString()).toBe(
           "Wed Jan 01 2020 00:00:00 GMT-0500 (Eastern Standard Time)",
@@ -1839,6 +1849,10 @@ describe("TZDate", () => {
     });
 
     describe("toDateString", () => {
+      it("returns Invalid Date for an invalid timestamp", () => {
+        expect(new TZDate(NaN, "Asia/Kolkata").toDateString()).toBe("Invalid Date");
+      });
+
       it("returns formatted date portion of the in the timezone", () => {
         expect(new TZDate(2020, 0, 1, "America/New_York").toDateString()).toBe(
           "Wed Jan 01 2020",
@@ -1868,6 +1882,10 @@ describe("TZDate", () => {
     });
 
     describe("toTimeString", () => {
+      it("returns Invalid Date for an invalid timestamp", () => {
+        expect(new TZDate(NaN, "Asia/Kolkata").toTimeString()).toBe("Invalid Date");
+      });
+
       it("returns formatted time portion of the in the timezone", () => {
         expect(new TZDate(2020, 0, 1, "America/New_York").toTimeString()).toBe(
           "00:00:00 GMT-0500 (Eastern Standard Time)",
