@@ -2,6 +2,28 @@ import { describe, expect, it } from "vitest";
 import { tzScan } from "./index.ts";
 
 describe("tzScan", () => {
+  it("keeps the first day of a scan when the next month has only 30 days", () => {
+    const changes = tzScan("Australia/Sydney", {
+      start: new Date("2012-03-31T00:00:00Z"),
+      end: new Date("2012-05-01T00:00:00Z"),
+    });
+
+    expect(changes).toEqual([
+      { date: new Date("2012-03-31T16:00:00Z"), change: -60, offset: 600 },
+    ]);
+  });
+
+  it("keeps changes at the end of January when advancing past February", () => {
+    const changes = tzScan("America/Sao_Paulo", {
+      start: new Date("1993-01-31T00:00:00Z"),
+      end: new Date("1993-03-03T00:00:00Z"),
+    });
+
+    expect(changes).toEqual([
+      { date: new Date("1993-01-31T02:00:00Z"), change: -60, offset: -180 },
+    ]);
+  });
+
   it("searches for DST changes in the given period", () => {
     const changes = tzScan("America/New_York", {
       start: new Date("2020-01-01T00:00:00Z"),
