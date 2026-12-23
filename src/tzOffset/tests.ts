@@ -88,6 +88,12 @@ describe("tzOffset", () => {
   });
 
   describe("fractional time zones", () => {
+    it("preserves the sign and seconds of historical offsets", () => {
+      const date = new Date("1910-01-01T00:00:00Z");
+      expect(tzOffset("America/Sao_Paulo", date)).toBe(-186 - 28 / 60);
+      expect(tzOffset("Africa/Monrovia", new Date("1930-01-01"))).toBe(-44.5);
+    });
+
     it("works negative fractional time zones", () => {
       const dst = new Date("2023-03-15T18:00:00.000Z");
       const date = new Date("2023-03-03T18:00:00.000Z");

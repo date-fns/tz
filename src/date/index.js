@@ -83,7 +83,7 @@ export class TZDate extends TZDateMini {
   //#region date-fns integration
 
   [Symbol.for("constructDateFrom")](date) {
-    return new TZDate(+new Date(date), this.timeZone);
+    return new TZDate(date, this.timeZone);
   }
 
   //#endregion
