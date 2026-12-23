@@ -1,7 +1,9 @@
 import FakeTimers from "@sinonjs/fake-timers";
+import { eachYearOfInterval } from "date-fns";
 import { afterEach, describe, expect, it } from "vitest";
 import { constructFromSymbol } from "../constants/index.ts";
 import { TZDate } from "./index.js";
+import { TZDateMini } from "./mini.js";
 
 describe("TZDate", () => {
   const defaultDateStr = "1987-02-11T00:00:00.000Z";
@@ -465,6 +467,45 @@ describe("TZDate", () => {
     });
 
     describe("setFullYear", () => {
+      it("returns each São Paulo year once across the 1914 offset change", () => {
+        const dates = eachYearOfInterval({
+          start: new TZDate(1910, 0, 1, "America/Sao_Paulo"),
+          end: new TZDate(1915, 0, 1, "America/Sao_Paulo"),
+        });
+        expect(dates.map((date) => date.toISOString())).toEqual([
+          "1910-01-01T00:00:00.000-03:06",
+          "1911-01-01T00:00:00.000-03:06",
+          "1912-01-01T00:00:00.000-03:06",
+          "1913-01-01T00:00:00.000-03:06",
+          "1914-01-01T00:00:00.000-03:00",
+          "1915-01-01T00:00:00.000-03:00",
+        ]);
+      });
+
+      for (const DateClass of [TZDate, TZDateMini]) {
+        it(`keeps ${DateClass.name} at midnight when stepping through São Paulo years`, () => {
+          const date = new DateClass(1910, 0, 1, "America/Sao_Paulo");
+          date.setHours(0, 0, 0, 0);
+          date.setMonth(0, 1);
+
+          for (let year = 1910; year <= 1915; year++) {
+            expect([
+              date.getFullYear(),
+              date.getMonth(),
+              date.getDate(),
+              date.getHours(),
+              date.getMinutes(),
+              date.getSeconds(),
+              date.getMilliseconds(),
+            ]).toEqual([year, 0, 1, 0, 0, 0, 0]);
+            // In 1914 the clock jumped from 23:59:59 to 00:06:28.
+            const utcTime = year <= 1914 ? "03:06:28" : "03:00:00";
+            expect(utcStr(date)).toBe(`${year}-01-01T${utcTime}.000Z`);
+            date.setFullYear(date.getFullYear() + 1);
+          }
+        });
+      }
+
       it("sets the full year in the timezone", () => {
         {
           const date = new TZDate(2020, 0, 1, "Asia/Singapore");
@@ -1347,12 +1388,14 @@ describe("TZDate", () => {
         {
           const date = new TZDate(1880, 0, 1, "Asia/Singapore");
           date.setSeconds(56);
-          expect(date.toISOString()).toBe("1880-01-01T00:00:31.000+06:55"); // 56s - 25s = 31s
+          expect(date.toISOString()).toBe("1880-01-01T00:00:56.000+06:55");
+          expect(utcStr(date)).toBe("1879-12-31T17:05:31.000Z");
         }
         {
           const date = new TZDate(1880, 0, 1, "America/New_York");
           date.setSeconds(56);
-          expect(date.toISOString()).toBe("1880-01-01T00:00:58.000-04:56"); // 56s + 2s = 58s
+          expect(date.toISOString()).toBe("1880-01-01T00:00:56.000-04:56");
+          expect(utcStr(date)).toBe("1880-01-01T04:56:58.000Z");
         }
       });
 

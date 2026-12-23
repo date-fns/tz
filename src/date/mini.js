@@ -25,6 +25,13 @@ export class TZDateMini extends Date {
         this.setTime(args[0]);
       } else if (typeof args[0] === "string") {
         this.setTime(+new Date(args[0]));
+      } else if (
+        args[0] instanceof TZDateMini &&
+        args[0].timeZone === this.timeZone
+      ) {
+        // Keep the requested wall time when date-fns clones a skipped time.
+        Date.prototype.setTime.call(this, +args[0]);
+        this.internal.setTime(+args[0].internal);
       } else if (args[0] instanceof Date) {
         this.setTime(+args[0]);
       } else {
@@ -71,7 +78,7 @@ export class TZDateMini extends Date {
   //#region date-fns integration
 
   [Symbol.for("constructDateFrom")](date) {
-    return new TZDateMini(+new Date(date), this.timeZone);
+    return new TZDateMini(date, this.timeZone);
   }
 
   //#endregion
@@ -114,11 +121,11 @@ Object.getOwnPropertyNames(Date.prototype).forEach((method) => {
  * @param {Date} date - Date to sync
  */
 function syncToInternal(date) {
-  date.internal.setTime(+date);
-  date.internal.setUTCSeconds(
-    date.internal.getUTCSeconds() -
-      Math.round(-tzOffset(date.timeZone, date) * 60),
-  );
+  date.internal.setTime(+date + offsetSeconds(date) * 1000);
+}
+
+function offsetSeconds(date) {
+  return Math.round(tzOffset(date.timeZone, date) * 60);
 }
 
 /**
@@ -155,11 +162,8 @@ function syncFromInternal(date) {
  */
 function adjustToSystemTZ(date) {
   // Save the time zone offset before all the adjustments
-  const baseOffset = tzOffset(date.timeZone, date);
-  // Remove the seconds offset
-  // use Math.floor for negative GMT timezones and Math.ceil for positive GMT timezones.
-  const offset =
-    baseOffset > 0 ? Math.floor(baseOffset) : Math.ceil(baseOffset);
+  const offset = offsetSeconds(date);
+
   //#region System DST adjustment
 
   // The biggest problem with using the system time zone is that when we create
@@ -191,8 +195,9 @@ function adjustToSystemTZ(date) {
   prevHour.setUTCHours(prevHour.getUTCHours() - 1);
 
   // Calculate if we are on the system DST hour.
-  const systemOffset = -new Date(+date).getTimezoneOffset();
-  const prevHourSystemOffset = -new Date(+prevHour).getTimezoneOffset();
+  const systemDate = new Date(+date);
+  const systemOffset = -systemDate.getTimezoneOffset();
+  const prevHourSystemOffset = -prevHour.getTimezoneOffset();
   const systemDSTChange = systemOffset - prevHourSystemOffset;
   // Detect the DST shift. System DST change will occur both on
   const dstShift =
@@ -206,83 +211,27 @@ function adjustToSystemTZ(date) {
 
   //#endregion
 
-  //#region System diff adjustment
+  // Native getTimezoneOffset truncates historical offsets to whole minutes.
+  const seconds = systemDate.getSeconds() - systemDate.getUTCSeconds();
+  const systemSecondsOffset = (seconds + (systemOffset > 0 ? 60 : -60)) % 60;
 
-  // Now we need to adjust the date, since we just applied internal values.
-  // We need to calculate the difference between the system and date time zones
-  // and apply it to the date.
+  // Apply the full offset only to the timestamp. The internal date already
+  // holds the requested wall time, including seconds.
+  const time =
+    +date + (systemOffset * 60 + systemSecondsOffset - offset) * 1000;
+  Date.prototype.setTime.call(date, time);
 
-  const offsetDiff = systemOffset - offset;
-  if (offsetDiff)
-    Date.prototype.setUTCMinutes.call(
-      date,
-      Date.prototype.getUTCMinutes.call(date) + offsetDiff,
-    );
+  // Crossing a transition can change the offset used to resolve the wall time.
+  const postOffset = offsetSeconds(date);
+  if (postOffset !== offset) {
+    const adjusted = time + (offset - postOffset) * 1000;
+    Date.prototype.setTime.call(date, adjusted);
 
-  //#endregion
-
-  //#region Seconds System diff adjustment
-
-  const systemDate = new Date(+date);
-  // Set the UTC seconds to 0 to isolate the timezone offset in seconds.
-  systemDate.setUTCSeconds(0);
-  // For negative systemOffset, invert the seconds.
-  const systemSecondsOffset =
-    systemOffset > 0
-      ? systemDate.getSeconds()
-      : (systemDate.getSeconds() - 60) % 60;
-
-  // Calculate the seconds offset based on the timezone offset.
-  const secondsOffset = Math.round(-(tzOffset(date.timeZone, date) * 60)) % 60;
-
-  if (secondsOffset || systemSecondsOffset) {
-    date.internal.setUTCSeconds(date.internal.getUTCSeconds() + secondsOffset);
-    Date.prototype.setUTCSeconds.call(
-      date,
-      Date.prototype.getUTCSeconds.call(date) +
-        secondsOffset +
-        systemSecondsOffset,
-    );
-  }
-
-  //#endregion
-
-  //#region Post-adjustment DST fix
-
-  const postBaseOffset = tzOffset(date.timeZone, date);
-  // Remove the seconds offset
-  // use Math.floor for negative GMT timezones and Math.ceil for positive GMT timezones.
-  const postOffset =
-    postBaseOffset > 0 ? Math.floor(postBaseOffset) : Math.ceil(postBaseOffset);
-  const postSystemOffset = -new Date(+date).getTimezoneOffset();
-  const postOffsetDiff = postSystemOffset - postOffset;
-  const offsetChanged = postOffset !== offset;
-  const postDiff = postOffsetDiff - offsetDiff;
-
-  if (offsetChanged && postDiff) {
-    Date.prototype.setUTCMinutes.call(
-      date,
-      Date.prototype.getUTCMinutes.call(date) + postDiff,
-    );
-
-    // Now we need to check if got offset change during the post-adjustment.
-    // If so, we also need both dates to reflect that.
-
-    const newBaseOffset = tzOffset(date.timeZone, date);
-    // Remove the seconds offset
-    // use Math.floor for negative GMT timezones and Math.ceil for positive GMT timezones.
-    const newOffset =
-      newBaseOffset > 0 ? Math.floor(newBaseOffset) : Math.ceil(newBaseOffset);
-    const offsetChange = postOffset - newOffset;
-
-    if (offsetChange) {
-      date.internal.setUTCMinutes(date.internal.getUTCMinutes() + offsetChange);
-      Date.prototype.setUTCMinutes.call(
-        date,
-        Date.prototype.getUTCMinutes.call(date) + offsetChange,
-      );
+    if (offsetSeconds(date) !== postOffset) {
+      // Neither offset fits a skipped time. Use the later instant, but keep
+      // sub-minute transitions from shifting subsequent calendar operations.
+      Date.prototype.setTime.call(date, Math.max(time, adjusted));
+      if ((postOffset - offset) % 60 === 0) syncToInternal(date);
     }
   }
-
-  //#endregion
 }
